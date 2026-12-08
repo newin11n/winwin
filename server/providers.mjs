@@ -20,6 +20,8 @@ export class Providers {
   capabilities() {
     return { google:this.enabled('google'),facebook:this.enabled('facebook'),thaid:this.enabled('thaid'),
       sms:!!(this.env.WINWIN_TWILIO_ACCOUNT_SID&&this.env.WINWIN_TWILIO_AUTH_TOKEN&&this.env.WINWIN_TWILIO_VERIFY_SID)?'live':this.production?'unavailable':'local-outbox',
+      phonePolicy:this.env.WINWIN_PHONE_POLICY==='deferred'?'deferred':'required',
+      liveVenues:!this.production||this.env.WINWIN_LIVE_VENUES==='1',marketWrites:!this.production,payments:false,
       identity: this.env.WINWIN_STRIPE_SECRET_KEY ? (this.env.WINWIN_STRIPE_SECRET_KEY.startsWith('sk_live_')?'live':'test') : 'unavailable' };
   }
   async json(url,options={}) {

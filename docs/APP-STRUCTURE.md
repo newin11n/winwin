@@ -74,3 +74,11 @@
 ปฏิทินแสดงรอบอนาคตที่มีในระบบ ไม่ใช่การเชื่อมปฏิทินภายนอก ใบงานไม่สร้างฐานประวัติส่วนบุคคลข้ามร้าน ไม่แสดงเบอร์/อีเมลผู้จอง รายงานนับจากข้อมูลล่าสุดไม่เกิน 100 รายการ เฉพาะร้านและวันที่เลือก CSV เป็นรายการจอง ไม่ใช่เอกสารรายได้หรือใบกำกับภาษี ยังไม่มีการรับมัดจำจากบริการร้าน ไม่สร้างรายได้สมมติ
 
 แนวทางอ้างอิงโครงสร้าง (ปรับให้เหมาะกับ Winwin ไม่คัดลอกหน้าจอ): [OpenTable restaurant platform](https://www.opentable.com/restaurant-solutions/our-solutions/), [SevenRooms venue settings](https://sevenrooms.com/newcustomer/settings/). ส่วนผังโต๊ะระบุหมายเลข รายการรอ walk-in การรวมโต๊ะ สิทธิ์พนักงานภายในร้าน และการชำระมัดจำเป็นงานขั้นถัดไป ยังไม่แสดงปุ่มว่าพร้อมใช้งาน
+
+## Free-tier launch additions (December 2026)
+
+- `/privacy`, `/terms` — static legal drafts (`public/privacy.html`, `public/terms.html`, `public/legal.css`); `{{OPERATOR}}`, `{{CONTACT_EMAIL}}`, `{{UPDATED}}` are filled server-side from `.env` and HTML-escaped. Linked from welcome, sign-up, policy, account security and the delete screen.
+- Account security → **Delete account** (`delete-account` page in `public/app.js`) → `GET /api/account/delete` (blockers) and `POST /api/account/delete` (`server/account-deletion.mjs`).
+- `server/smtp.mjs` — SMTP mail adapter; `scripts/doctor.mjs` (`npm run doctor`), `scripts/send-test-mail.mjs` (`npm run mail:test`).
+- `/api/auth/methods` now also reports `phonePolicy`, `liveVenues`, `marketWrites` and `payments:false`; the client uses `phonePolicy` to skip the phone gate and show "SMS setup pending".
+- `deploy/Caddyfile`, `deploy/winwin.service` — VM templates; see `docs/DEPLOY-FREE.md`.

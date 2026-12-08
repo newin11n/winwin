@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { AuthService, AuthError } from './auth.mjs';
 import { Providers } from './providers.mjs';
+import { smtpConfig, sendSmtp } from './smtp.mjs';
+import { AccountDeletionService } from './account-deletion.mjs';
 import { TrustService } from './trust.mjs';
 import {countries} from './phone.mjs';
 import {DemoService} from './demo.mjs';
@@ -38,10 +40,16 @@ export async function createApp(options = {}) {
   const originUrl = new URL(origin);
   if (originUrl.origin !== origin) throw new Error('WINWIN_ORIGIN must be an origin without a path');
   const mailMode = env.WINWIN_MAIL_MODE || 'outbox';
-  if (!['outbox', 'resend'].includes(mailMode)) throw new Error('Unsupported mail mode');
+  if (!['outbox', 'resend', 'smtp'].includes(mailMode)) throw new Error('Unsupported mail mode');
+  const smtp = mailMode === 'smtp' ? smtpConfig(env) : null;
+  const phonePolicy = env.WINWIN_PHONE_POLICY || 'required';
+  if (!['required', 'deferred'].includes(phonePolicy)) throw new Error('WINWIN_PHONE_POLICY must be required or deferred');
+  const liveVenues = env.WINWIN_LIVE_VENUES === '1';
+  const trustProxy = env.WINWIN_TRUST_PROXY === '1';
   if (production && (originUrl.protocol !== 'https:' || mailMode === 'outbox' || !env.WINWIN_SECRET || env.WINWIN_SECRET.length < 64)) {
     throw new Error('Production requires HTTPS origin, live mail and WINWIN_SECRET with at least 64 characters');
   }
+  if (production && !/^[^\s<>@]+@[^\s<>@]+$/.test(env.WINWIN_CONTACT_EMAIL || '')) throw new Error('Production requires WINWIN_CONTACT_EMAIL for the privacy/terms pages');
   if (mailMode === 'resend' && (!env.WINWIN_RESEND_KEY || !env.WINWIN_MAIL_FROM)) throw new Error('Live email configuration is missing');
   await mkdir(data, { recursive: true, mode: 0o700 });
   let secret = env.WINWIN_SECRET;
@@ -62,6 +70,11 @@ export async function createApp(options = {}) {
       await writeFile(join(box, `${Date.now()}-${randomBytes(6).toString('hex')}.json`), JSON.stringify({ to: email, text, createdAt: Date.now() }), { mode: 0o600, flag: 'wx' });
       return;
     }
+    if (mailMode === 'smtp') {
+      try { await sendSmtp(smtp, { to: email, subject: 'Winwin — รหัสยืนยันบัญชี', text }); }
+      catch { throw new Error('Mail delivery failed'); }
+      return;
+    }
     const result = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${env.WINWIN_RESEND_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: env.WINWIN_MAIL_FROM, to: [email], subject: 'Winwin — รหัสยืนยันบัญชี', text }),
@@ -79,7 +92,11 @@ export async function createApp(options = {}) {
     await writeFile(join(box,`${Date.now()}-${randomBytes(6).toString('hex')}.json`),JSON.stringify({...message,createdAt:Date.now()}),{mode:0o600,flag:'wx'});
   })});
   const worker=new WorkerService(auth,providers,trust);trust.worker=worker;
-  const market=new MarketService(auth,worker,{production});
+  // Deferred phone policy: customers/merchants may use non-money features with a verified email only.
+  // Worker eligibility (status/statusForUser) still requires a verified phone.
+  worker.phoneDeferred=phonePolicy==='deferred';
+  const accountDeletion=new AccountDeletionService(auth,trust);
+  const market=new MarketService(auth,worker,{production,liveScopes:liveVenues?['venue','safety','notice']:[]});
   const fees=new FeeService(auth);market.fees=fees;if(demo)demo.fees=fees;
   const photos=new ProfilePhotoService(auth);
   const community=new CommunityService(auth,market,worker);market.community=community;
@@ -95,13 +112,18 @@ export async function createApp(options = {}) {
   const cookie = (value, clear = false) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${clear ? 0 : 604800}${production ? '; Secure' : ''}`;
   const flowCookieName=production?'__Host-winwin_flow':'winwin_flow_dev';
   const flowCookie=(value,clear=false)=>`${flowCookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${clear?0:300}${production?'; Secure':''}`;
-  const assets = { '/merchant':['venue-merchant.html','text/html; charset=utf-8'], '/demo/merchant':['venue-merchant.html','text/html; charset=utf-8'], '/admin/venues':['venue-merchant.html','text/html; charset=utf-8'], '/demo/admin/venues':['venue-merchant.html','text/html; charset=utf-8'], '/venue-merchant.js':['venue-merchant.js','text/javascript; charset=utf-8'], '/venue-client.mjs':['venue-client.mjs','text/javascript; charset=utf-8'], '/venue-map.mjs':['venue-map.mjs','text/javascript; charset=utf-8'], '/venue-geo.mjs':['venue-geo.mjs','text/javascript; charset=utf-8'], '/venue-discovery.css':['venue-discovery.css','text/css; charset=utf-8'], '/venues':['venue-customer.html','text/html; charset=utf-8'], '/demo/venues':['venue-customer.html','text/html; charset=utf-8'], '/venues-ui.js':['venues-ui.js','text/javascript; charset=utf-8'], '/cases':['cases.html','text/html; charset=utf-8'], '/demo/cases':['cases.html','text/html; charset=utf-8'], '/cases-ui.js':['cases-ui.js','text/javascript; charset=utf-8'], '/reports':['reports.html','text/html; charset=utf-8'], '/demo/reports':['reports.html','text/html; charset=utf-8'], '/reports-ui.js':['reports-ui.js','text/javascript; charset=utf-8'], '/reports.css':['reports.css','text/css; charset=utf-8'], '/support-entry.js':['support-entry.js','text/javascript; charset=utf-8'], '/demo/support':['support.html','text/html; charset=utf-8'], '/support-ui.js':['support-ui.js','text/javascript; charset=utf-8'], '/support-ui.css':['support-ui.css','text/css; charset=utf-8'], '/print-brand.css':['print-brand.css','text/css; charset=utf-8'], '/time-ui.js':['time-ui.js','text/javascript; charset=utf-8'], '/time-ui.css':['time-ui.css','text/css; charset=utf-8'], '/operations-ui.js':['operations-ui.js','text/javascript; charset=utf-8'], '/operations-ui.css':['operations-ui.css','text/css; charset=utf-8'], '/profile-ui.js':['profile-ui.js','text/javascript; charset=utf-8'], '/profile-ui.css':['profile-ui.css','text/css; charset=utf-8'], '/winwin-app-icon.png':['winwin-app-icon.png','image/png'], '/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'], '/winwin-logo.jpg':['winwin-logo.jpg','image/jpeg'], '/quick-replies.js':['quick-replies.js','text/javascript; charset=utf-8'], '/navigation.js':['navigation.js','text/javascript; charset=utf-8'], '/navigation.css':['navigation.css','text/css; charset=utf-8'], '/market-community.js':['market-community.js','text/javascript; charset=utf-8'], '/payment-notice.css':['payment-notice.css','text/css; charset=utf-8'], '/payment-notice.js':['payment-notice.js','text/javascript; charset=utf-8'], '/demo-evidence.svg':['demo-evidence.svg','image/svg+xml'], '/booking-live.js':['booking-live.js','text/javascript; charset=utf-8'], '/support':['support.html','text/html; charset=utf-8'], '/admin':['admin.html','text/html; charset=utf-8'], '/demo/admin':['admin.html','text/html; charset=utf-8'], '/admin-fees.js':['admin-fees.js','text/javascript; charset=utf-8'], '/admin.js':['admin.js','text/javascript; charset=utf-8'], '/demo/market':['market-preview.html','text/html; charset=utf-8'], '/market-preview.js':['market-preview.js','text/javascript; charset=utf-8'], '/market':['index.html','text/html; charset=utf-8'], '/market.js':['market.js','text/javascript; charset=utf-8'], '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/app.css': ['app.css', 'text/css; charset=utf-8'], '/demo-experience.js':['demo-experience.js','text/javascript; charset=utf-8'], '/demo-experience.css':['demo-experience.css','text/css; charset=utf-8'], '/demo-onboarding.js':['demo-onboarding.js','text/javascript; charset=utf-8'], '/demo-onboarding.css':['demo-onboarding.css','text/css; charset=utf-8'] };
+  const assets = { '/privacy':['privacy.html','text/html; charset=utf-8'], '/terms':['terms.html','text/html; charset=utf-8'], '/legal.css':['legal.css','text/css; charset=utf-8'], '/merchant':['venue-merchant.html','text/html; charset=utf-8'], '/demo/merchant':['venue-merchant.html','text/html; charset=utf-8'], '/admin/venues':['venue-merchant.html','text/html; charset=utf-8'], '/demo/admin/venues':['venue-merchant.html','text/html; charset=utf-8'], '/venue-merchant.js':['venue-merchant.js','text/javascript; charset=utf-8'], '/venue-client.mjs':['venue-client.mjs','text/javascript; charset=utf-8'], '/venue-map.mjs':['venue-map.mjs','text/javascript; charset=utf-8'], '/venue-geo.mjs':['venue-geo.mjs','text/javascript; charset=utf-8'], '/venue-discovery.css':['venue-discovery.css','text/css; charset=utf-8'], '/venues':['venue-customer.html','text/html; charset=utf-8'], '/demo/venues':['venue-customer.html','text/html; charset=utf-8'], '/venues-ui.js':['venues-ui.js','text/javascript; charset=utf-8'], '/cases':['cases.html','text/html; charset=utf-8'], '/demo/cases':['cases.html','text/html; charset=utf-8'], '/cases-ui.js':['cases-ui.js','text/javascript; charset=utf-8'], '/reports':['reports.html','text/html; charset=utf-8'], '/demo/reports':['reports.html','text/html; charset=utf-8'], '/reports-ui.js':['reports-ui.js','text/javascript; charset=utf-8'], '/reports.css':['reports.css','text/css; charset=utf-8'], '/support-entry.js':['support-entry.js','text/javascript; charset=utf-8'], '/demo/support':['support.html','text/html; charset=utf-8'], '/support-ui.js':['support-ui.js','text/javascript; charset=utf-8'], '/support-ui.css':['support-ui.css','text/css; charset=utf-8'], '/print-brand.css':['print-brand.css','text/css; charset=utf-8'], '/time-ui.js':['time-ui.js','text/javascript; charset=utf-8'], '/time-ui.css':['time-ui.css','text/css; charset=utf-8'], '/operations-ui.js':['operations-ui.js','text/javascript; charset=utf-8'], '/operations-ui.css':['operations-ui.css','text/css; charset=utf-8'], '/profile-ui.js':['profile-ui.js','text/javascript; charset=utf-8'], '/profile-ui.css':['profile-ui.css','text/css; charset=utf-8'], '/winwin-app-icon.png':['winwin-app-icon.png','image/png'], '/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'], '/winwin-logo.jpg':['winwin-logo.jpg','image/jpeg'], '/quick-replies.js':['quick-replies.js','text/javascript; charset=utf-8'], '/navigation.js':['navigation.js','text/javascript; charset=utf-8'], '/navigation.css':['navigation.css','text/css; charset=utf-8'], '/market-community.js':['market-community.js','text/javascript; charset=utf-8'], '/payment-notice.css':['payment-notice.css','text/css; charset=utf-8'], '/payment-notice.js':['payment-notice.js','text/javascript; charset=utf-8'], '/demo-evidence.svg':['demo-evidence.svg','image/svg+xml'], '/booking-live.js':['booking-live.js','text/javascript; charset=utf-8'], '/support':['support.html','text/html; charset=utf-8'], '/admin':['admin.html','text/html; charset=utf-8'], '/demo/admin':['admin.html','text/html; charset=utf-8'], '/admin-fees.js':['admin-fees.js','text/javascript; charset=utf-8'], '/admin.js':['admin.js','text/javascript; charset=utf-8'], '/demo/market':['market-preview.html','text/html; charset=utf-8'], '/market-preview.js':['market-preview.js','text/javascript; charset=utf-8'], '/market':['index.html','text/html; charset=utf-8'], '/market.js':['market.js','text/javascript; charset=utf-8'], '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/app.css': ['app.css', 'text/css; charset=utf-8'], '/demo-experience.js':['demo-experience.js','text/javascript; charset=utf-8'], '/demo-experience.css':['demo-experience.css','text/css; charset=utf-8'], '/demo-onboarding.js':['demo-onboarding.js','text/javascript; charset=utf-8'], '/demo-onboarding.css':['demo-onboarding.css','text/css; charset=utf-8'] };
   const securityHeaders = {
     'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)', 'X-Frame-Options': 'DENY',
     ...(production ? { 'Strict-Transport-Security': 'max-age=31536000' } : {})
   };
+  // Operator details shown on /privacy and /terms (HTML-escaped). Production requires a contact address.
+  const htmlEscape = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const legalPage = html => html.replaceAll('{{OPERATOR}}', htmlEscape(env.WINWIN_OPERATOR_NAME || 'Winwin (ผู้ให้บริการยังไม่ได้ระบุชื่อ / operator name not set)'))
+    .replaceAll('{{CONTACT_EMAIL}}', htmlEscape(env.WINWIN_CONTACT_EMAIL || 'not-configured@example.invalid'))
+    .replaceAll('{{UPDATED}}', htmlEscape(env.WINWIN_LEGAL_UPDATED || '2026-12-09'));
   let busy = 0;
   const server = createServer(async (req, res) => {
     const send = (status, body, extra = {}) => {
@@ -110,7 +132,11 @@ export async function createApp(options = {}) {
       res.end(JSON.stringify(body));
     };
     // Reject DNS rebinding and foreign Host values; proxy must preserve the public Host.
-    if (req.headers.host !== originUrl.host) return send(403, { error: 'ORIGIN_DENIED' });
+    // WINWIN_TRUST_PROXY=1: only a reverse proxy on this machine (Caddy, Tailscale Funnel, cloudflared) may supply
+    // X-Forwarded-Host/For. Remote peers' forwarded headers are never trusted.
+    const viaLocalProxy = trustProxy && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+    const publicHost = viaLocalProxy && req.headers['x-forwarded-host'] ? String(req.headers['x-forwarded-host']).split(',')[0].trim() : req.headers.host;
+    if (publicHost !== originUrl.host) return send(403, { error: 'ORIGIN_DENIED' });
     const requestUrl = new URL(req.url, origin),path=requestUrl.pathname;
     const readCookie=name=>(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1)||'';
     if(req.method==='GET'&&demo&&['/demo'].includes(path)){
@@ -130,7 +156,7 @@ export async function createApp(options = {}) {
     if(!demo&&['/demo/merchant','/demo/admin/venues','/demo/venues','/demo/cases','/demo/reports','/demo/support','/demo/admin','/demo/market','/market-preview.js','/demo-evidence.svg'].includes(path))return send(404,{error:'NOT_FOUND'});
     if(req.method==='GET'&&['/venues','/demo/venues'].includes(path)&&(requestUrl.searchParams.get('mode')==='owner'||requestUrl.searchParams.get('role')==='merchant'||requestUrl.searchParams.get('staff')==='1'||requestUrl.searchParams.get('role')==='super')){res.writeHead(303,{...securityHeaders,Location:(path.startsWith('/demo')?'/demo':'')+(requestUrl.searchParams.get('staff')==='1'||requestUrl.searchParams.get('role')==='super'?'/admin/venues':'/merchant')});res.end();return;}
     if (req.method === 'GET' && assets[path]) {
-      try { const [file, type] = assets[path]; const content = await readFile(join(project, 'public', file)); res.writeHead(200, { ...securityHeaders, ...(['/venues','/demo/venues'].includes(path)?{'Content-Security-Policy':securityHeaders['Content-Security-Policy'].replace("img-src 'self' data:","img-src 'self' data: https://tile.openstreetmap.org"),'Referrer-Policy':'strict-origin-when-cross-origin'}:{}), 'Content-Type': type }); res.end(content); }
+      try { const [file, type] = assets[path]; let content = await readFile(join(project, 'public', file)); if (path === '/privacy' || path === '/terms') content = legalPage(content.toString('utf8')); res.writeHead(200, { ...securityHeaders, ...(['/venues','/demo/venues'].includes(path)?{'Content-Security-Policy':securityHeaders['Content-Security-Policy'].replace("img-src 'self' data:","img-src 'self' data: https://tile.openstreetmap.org"),'Referrer-Policy':'strict-origin-when-cross-origin'}:{}), 'Content-Type': type }); res.end(content); }
       catch { send(500, { error: 'INTERNAL_ERROR' }); }
       return;
     }
@@ -163,8 +189,9 @@ export async function createApp(options = {}) {
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AuthError(400, 'INVALID_JSON');
       }
 
-      // Deliberately ignore untrusted X-Forwarded-For. Configure edge throttling before live deployment.
-      const ip = req.socket.remoteAddress || 'unknown';
+      // X-Forwarded-For is used only from a trusted local proxy (rightmost entry = address the proxy saw).
+      const forwarded = viaLocalProxy ? String(req.headers['x-forwarded-for'] || '').split(',').map(v => v.trim()).filter(Boolean).pop() : '';
+      const ip = (forwarded && /^[0-9a-fA-F:.]{2,45}$/.test(forwarded) ? forwarded : req.socket.remoteAddress) || 'unknown';
       let result, extra = {};
       if(req.method==='GET'&&(path==='/api/admin/sop'||demo&&path==='/api/demo/sop')){const preview=path==='/api/demo/sop';if(!preview)admin.access(sessionToken);const source=await readFile(join(project,'docs/WINWIN-SOP.md'),'utf8'),format=requestUrl.searchParams.get('format')||'html';if(!['html','markdown'].includes(format))throw new AuthError(400,'ADMIN_INVALID');res.writeHead(200,{...securityHeaders,'Content-Type':format==='html'?'text/html; charset=utf-8':'text/markdown; charset=utf-8',...(format==='markdown'?{'Content-Disposition':'attachment; filename="Winwin-SOP-v1.0.md"'}:{})});res.end(format==='html'?renderSop(source,preview):source);return;}
       if(path==='/api/venues'||demo&&path==='/api/demo/venues'){let scope=null;if(path.includes('/demo/')){let raw=readCookie('winwin_demo');if(!/^[A-Za-z0-9_-]{43}$/.test(raw)){raw=randomBytes(32).toString('base64url');res.setHeader('Set-Cookie','winwin_demo='+raw+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800');}scope=auth.digest(raw);}const c=venues.context(sessionToken,req.method==='POST',scope,requestUrl.searchParams.get('role')||'customer',requestUrl.searchParams.get('staff')==='1');c.audience=['customer','merchant','staff'].includes(requestUrl.searchParams.get('audience'))?requestUrl.searchParams.get('audience'):'all';send(200,req.method==='POST'?venues.act(c,body):venues.view(c));return;}
@@ -297,6 +324,7 @@ export async function createApp(options = {}) {
         else if(path==='/api/auth/countries')result=countries;
         else if(path==='/api/trust/status')result={...trust.status(sessionToken),workEligible:worker.status(sessionToken).workEligible};
         else if(path==='/api/account/status')result=worker.status(sessionToken);
+        else if(path==='/api/account/delete')result=accountDeletion.preview(sessionToken);
         else if(/^\/api\/auth\/oauth\/(google|facebook|thaid)\/callback$/.test(path)){
           const provider=path.split('/')[4];let cookies=[flowCookie('',true)],target='/?login_error=PROVIDER_INVALID';
           try{
@@ -329,6 +357,7 @@ export async function createApp(options = {}) {
         case '/api/account/worker-profile':result=worker.saveProfile(sessionToken,body);break;
         case '/api/account/bank':result=await worker.bankSubmit(sessionToken,body);break;
         case '/api/account/bank/refresh':result=await worker.bankRefresh(sessionToken);break;
+        case '/api/account/delete':result=accountDeletion.delete(sessionToken,body);extra['Set-Cookie']=cookie('',true);break;
         case '/api/account/use-service':worker.requirePhone(sessionToken);result={allowed:true};break;
         case '/api/auth/resend': result = await auth.resend(body, ip); break;
         case '/api/auth/reset': result = await auth.reset(body, ip); extra['Set-Cookie'] = cookie('', true); break;
@@ -348,7 +377,7 @@ export async function createApp(options = {}) {
       send(200, result, extra);
     } catch (error) {
       const status = error instanceof AuthError ? error.status : 500;
-      send(status, { error: status === 500 ? 'INTERNAL_ERROR' : error.code }, status === 429 ? { 'Retry-After': '30' } : {});
+      send(status, { error: status === 500 ? 'INTERNAL_ERROR' : error.code, ...(status !== 500 && error.details ? error.details : {}) }, status === 429 ? { 'Retry-After': '30' } : {});
     } finally { busy--; }
   });
   server.headersTimeout = 10000; server.requestTimeout = 15000; server.keepAliveTimeout = 5000;

@@ -1,0 +1,20 @@
+# systemd unit. Edit User and WorkingDirectory, then:
+#   sudo cp winwin.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now winwin
+[Unit]
+Description=Winwin
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/winwin
+ExecStart=/usr/bin/env node --env-file=.env server/main.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -11,7 +11,11 @@
     "test": "node --test tests/*.test.mjs tests/*.test.cjs",
     "mail": "node --env-file-if-exists=.env scripts/read-mail.mjs",
     "sms": "node --env-file-if-exists=.env scripts/read-sms.mjs",
-    "backup": "node scripts/backup.mjs"
+    "backup": "node scripts/backup.mjs",
+    "doctor": "node --env-file-if-exists=.env scripts/doctor.mjs",
+    "secret": "node -e \"console.log(require('node:crypto').randomBytes(48).toString('hex'))\"",
+    "admin:bootstrap": "node --env-file-if-exists=.env scripts/bootstrap-admin.mjs",
+    "mail:test": "node --env-file-if-exists=.env scripts/send-test-mail.mjs"
   },
   "dependencies": {
     "libphonenumber-js": "1.13.15",

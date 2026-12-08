@@ -159,7 +159,7 @@ test('phone HTTP flow, truthful provider capabilities and authenticated identity
   const dir=await mkdtemp(join(tmpdir(),'winwin-trust-http-')),sms=[];
   const {server}=await createApp({env:{WINWIN_DATA:dir},smsOutbox:async m=>sms.push(m)});
   t.after(async()=>{server.emit('close');await rm(dir,{recursive:true,force:true});});
-  const methods=await request(server,'/api/auth/methods',{method:'GET'});assert.deepEqual(methods.json(),{google:false,facebook:false,thaid:false,sms:'local-outbox',identity:'unavailable'});
+  const methods=await request(server,'/api/auth/methods',{method:'GET'});assert.deepEqual(methods.json(),{google:false,facebook:false,thaid:false,sms:'local-outbox',phonePolicy:'required',liveVenues:true,marketWrites:true,payments:false,identity:'unavailable'});
   assert.equal((await request(server,'/api/auth/oauth/start',{body:{provider:'thaid',terms:true}})).status,503);
   const started=await request(server,'/api/auth/phone/start',{body:{phone:'0812345678',name:'คนทดสอบ',terms:true}});assert.equal(started.status,200);assert(!started.raw.includes(sms[0].code));
   const logged=await request(server,'/api/auth/phone/verify',{body:{challengeId:started.json().challengeId,code:sms[0].code}});assert.equal(logged.status,200);const cookie=logged.headers['Set-Cookie'];assert(cookie.includes('HttpOnly'));

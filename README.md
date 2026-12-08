@@ -23,6 +23,25 @@ Open **http://127.0.0.1:3000** (use this exact host, not `localhost`). With the 
 
 Accounts, password hashes and device sessions persist in `.data/winwin.sqlite`. Development OTP emails are stored in `.data/mail/`; no real email is sent in this mode. `.data/` and `.env` are ignored by Git. Keep them private. The mail reader removes test emails older than ten minutes.
 
+## Free-tier launch (December 2026)
+
+Winwin can now run publicly **without paying for any service**. Step-by-step guide (Thai): [docs/DEPLOY-FREE.md](docs/DEPLOY-FREE.md). Run `npm run doctor` to print what is really live with your `.env` (no secrets are printed).
+
+| Feature | Free-tier status |
+| --- | --- |
+| Email sign-up/login/recovery with email OTP | **Live** via the new dependency-free SMTP adapter (`WINWIN_MAIL_MODE=smtp`: Gmail app password or Brevo), or Resend. `npm run mail:test -- you@example.com` checks delivery. |
+| Google / Facebook login | **Live once you create the free OAuth apps** (not done for you). |
+| Venue discovery, reservations, reservation chat, reviews, merchant workspace, admin approval | **Live in production** with `WINWIN_LIVE_VENUES=1`. No money is involved. |
+| Support, block/report users, notifications | **Live** (safety actions are allowed in production). |
+| Self-service account deletion, `/privacy`, `/terms` | **Live.** Legal pages are honest drafts, not lawyer-reviewed. |
+| Phone SMS OTP (Twilio), ThaID, Stripe Identity, Opn bank verification | **Setup pending** — paid or approval-only. Adapters remain, switched off. |
+| Queue-job marketplace (posts, offers, hiring) | **Closed in production** — workers need the paid identity + bank checks above. Still available in development/demo. |
+| Payments, deposits, refunds, payouts | **Not implemented.** No code moves money. |
+
+New settings: `WINWIN_PHONE_POLICY=deferred` lets customers/merchants use non-money features with a verified email only; the UI shows "Phone check: SMS setup pending" instead of pretending the phone is verified, and worker eligibility still requires a verified phone. `WINWIN_TRUST_PROXY=1` accepts `X-Forwarded-Host/For` only from a reverse proxy on the same machine (Tailscale Funnel, Caddy). `WINWIN_CONTACT_EMAIL` (required in production) and `WINWIN_OPERATOR_NAME` fill the legal pages. `deploy/` holds a Caddyfile and systemd unit for a VM.
+
+**Deleting an account** (`GET/POST /api/account/delete`, UI: Account security → Delete account) requires a password re-confirmation within five minutes and typing `DELETE`. It erases email, phone, password, Google/Facebook links, ID/bank verification rows, profile photo, sessions, favorites/follows and preferences, closes open posts and renames the account "Deleted user". Bookings, chat, reviews and support tickets that other people rely on are kept anonymized. It is refused while the user holds an admin role, has an unfinished queue job or upcoming reservation, or owns a venue (support must close/transfer it). Provider-side data and existing encrypted backups are not erased by this endpoint.
+
 ## Implemented
 
 - Pending registration; an account is created only after email verification.
@@ -52,7 +71,7 @@ References: [Google OpenID Connect](https://developers.google.com/identity/openi
 
 ## Current boundaries
 
-The service covers **accounts, partner-onboarding checks and a database-backed job/booking pilot** at `/market`. Money collection, escrow and payouts are not implemented; all pilot bookings remain `not_collected`, even after completion. Marketplace mutations are deliberately disabled in production until the settlement and operations controls are ready. In development, open **http://127.0.0.1:3000/demo** for the populated app and **http://127.0.0.1:3000/demo/admin** for the demo admin. A visible banner identifies simulated data and actions. No phone OTP is needed to explore these screens. The demo has eight availability posts, six customer requests, proposals, a current queue, paid completed jobs, bilateral reviews, favorites, chat, evidence, support cases and announcements. A scenario selector opens payment, handover and completion states directly. New post forms have example descriptions; consent and confirmations remain deliberate actions.
+The service covers **accounts, partner-onboarding checks and a database-backed job/booking pilot** at `/market`. Money collection, escrow and payouts are not implemented; all pilot bookings remain `not_collected`, even after completion. Queue-marketplace mutations are deliberately disabled in production until the settlement and operations controls are ready; venue reservations and safety actions can be enabled in production with `WINWIN_LIVE_VENUES=1` (see Free-tier launch). In development, open **http://127.0.0.1:3000/demo** for the populated app and **http://127.0.0.1:3000/demo/admin** for the demo admin. A visible banner identifies simulated data and actions. No phone OTP is needed to explore these screens. The demo has eight availability posts, six customer requests, proposals, a current queue, paid completed jobs, bilateral reviews, favorites, chat, evidence, support cases and announcements. A scenario selector opens payment, handover and completion states directly. New post forms have example descriptions; consent and confirmations remain deliberate actions.
 
 Demo fixtures and browser-specific edits are persisted in separate SQLite demo tables keyed by a separate opaque cookie. They do not create real user accounts or authenticated sessions, and a demo administrator cannot manage real accounts. Demo routes are disabled entirely in production. Payments, SMS, identity approval and payouts in the demo have no external effect. The source fragment is `prototype/winwin-queue.html`. The production money workflow remains disabled; real admin authorization is implemented separately from these demo identities.
 
@@ -60,7 +79,7 @@ The real client is a responsive web implementation of the mobile screens, not ye
 
 ## Mandatory phone, email and partner onboarding
 
-All real accounts, including email, Google, Facebook and ThaID users, must link a mobile number and verify both phone OTP and email before service use. Account recovery/security and onboarding-status access remain available so an unverified user can complete setup. Customer/worker mode changes, partner-profile/bank APIs and job-location APIs enforce both contact checks on the server. There is one account identity and one linked number across roles. Production additionally requires a live SMS proof; a development OTP flag is not sufficient.
+All real accounts, including email, Google, Facebook and ThaID users, must link a mobile number and verify both phone OTP and email before service use. Account recovery/security and onboarding-status access remain available so an unverified user can complete setup. Customer/worker mode changes, partner-profile/bank APIs and job-location APIs enforce both contact checks on the server. There is one account identity and one linked number across roles. Production additionally requires a live SMS proof; a development OTP flag is not sufficient. Exception: `WINWIN_PHONE_POLICY=deferred` (free-tier launch) waives the phone check for customer/merchant service use only; worker mode still requires all five checks.
 
 `GET /api/account/status` returns the current user's checklist and masked bank details. `POST /api/account/mode` changes customer/worker mode on the same account. Customer service use needs phone and email verification. Worker mode needs all five: verified phone, verified email, live document/selfie identity with a provider-confirmed legal name, live recipient bank verification matching that name, and a completed service-area/skills profile with acknowledged rules. Any missing/revoked check keeps worker mode disabled.
 
@@ -72,13 +91,13 @@ An [Omise/Opn recipient-verification adapter](https://docs.omise.co/transferring
 
 Name and full bank-account details are encrypted with AES-256-GCM, bound to their owner and purpose. Only the last digits and verification status are returned for normal account display. Legal names are private to the authenticated owner; public profiles use display names. Audit events omit account numbers and legal names. Protect the application secret and encrypted backups; secret rotation needs a deliberate data migration. Changing bank details or the verified legal name invalidates readiness immediately. A bank account cannot be bound to two accounts through these routes.
 
-The `/demo?screen=partner` checklist is a separate fictional simulation, with test names/numbers and an explicit demo label. Its buttons never approve real accounts. Real SMS, identity checks and bank verification remain unavailable until their credentials and approvals are configured. Account-data deletion, provider-side retention/redaction, appeals and administrative review still need finalized processes before public launch.
+The `/demo?screen=partner` checklist is a separate fictional simulation, with test names/numbers and an explicit demo label. Its buttons never approve real accounts. Real SMS, identity checks and bank verification remain unavailable until their credentials and approvals are configured. Self-service account deletion is implemented (see Free-tier launch). Provider-side retention/redaction, appeals and lawyer-reviewed legal text still need finalized processes before a wide public launch.
 
 Reference design, not certification or partnership: [Grab driver documents](https://www.grab.com/th/document-preview/) require the account-holder name to match the applicant, and [LINE MAN partner registration](https://linemanpartner.com/linemanrider/howto-register/) lists identity documents and a bank account. [LINE MAN's terms](https://linemanpartner.com/linemanrider/termsandconditions/) describe identity-verification methods. Their vehicle/driver requirements have not been copied into this queue-service app. Winwin is not certified or endorsed by either platform.
 
 ## Live email
 
-An adapter for [Resend's send-email API](https://resend.com/docs/api-reference/emails/send-email) is implemented. To use it, supply the API key, verified sender and public HTTPS origin through environment variables/your hosting secret manager. Do not put credentials in chat or Git.
+A dependency-free SMTP adapter (`server/smtp.mjs`: implicit TLS on 465 or STARTTLS on 587, AUTH PLAIN, UTF-8 subject/body) works with free Gmail app passwords or Brevo; set `WINWIN_MAIL_MODE=smtp` and the `WINWIN_SMTP_*` values from `.env.example`. An adapter for [Resend's send-email API](https://resend.com/docs/api-reference/emails/send-email) is also implemented. To use it, supply the API key, verified sender and public HTTPS origin through environment variables/your hosting secret manager. Do not put credentials in chat or Git.
 
 ```dotenv
 NODE_ENV=production
@@ -89,9 +108,9 @@ WINWIN_MAIL_FROM=Winwin <accounts@your-verified-domain.example>
 WINWIN_SECRET=at-least-64-random-characters-generated-securely
 ```
 
-Production startup rejects the local outbox, non-HTTPS origins and missing secrets. It uses a Secure `__Host-` cookie. Serve behind a TLS reverse proxy that preserves the configured Host. The Node server is for development/small staging; production still needs a reviewed deployment, edge rate limits, encrypted backups, monitoring, dependency/runtime patching, mail deliverability checks and a final privacy policy. The current testing notice is not final service terms. Public launch, external mail delivery and an installed mobile build have **not** been performed.
+Production startup rejects the local outbox, non-HTTPS origins, missing secrets and a missing `WINWIN_CONTACT_EMAIL`. It uses a Secure `__Host-` cookie. Serve behind a TLS reverse proxy that preserves the configured Host. The Node server is for development/small staging; production still needs a reviewed deployment, edge rate limits, encrypted backups, monitoring, dependency/runtime patching, mail deliverability checks and a final privacy policy. The current testing notice is not final service terms. Public launch, external mail delivery and an installed mobile build have **not** been performed.
 
-SQLite suits this initial single-instance implementation. Use a shared transactional database and a shared throttling store before running multiple application instances. This service ignores X-Forwarded-For deliberately; configure a trusted proxy policy and edge throttling before deployment. Live delivery has no queue/retry worker yet; delivery failures invalidate the challenge and are recorded as an event without exposing the address/code. Email requests return a generic message for eligible and ineligible addresses; this is not a claim of perfectly equal timing across external email-provider calls.
+SQLite suits this initial single-instance implementation. Use a shared transactional database and a shared throttling store before running multiple application instances. By default this service ignores X-Forwarded-For. With `WINWIN_TRUST_PROXY=1` it uses X-Forwarded-Host/For only when the TCP peer is 127.0.0.1/::1 (a proxy on the same machine), so per-IP limits see real clients behind Tailscale Funnel or Caddy. Live delivery has no queue/retry worker yet; delivery failures invalidate the challenge and are recorded as an event without exposing the address/code. Email requests return a generic message for eligible and ineligible addresses; this is not a claim of perfectly equal timing across external email-provider calls.
 
 ## GPS and scroll-aware menus
 

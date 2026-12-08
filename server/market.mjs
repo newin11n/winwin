@@ -9,7 +9,7 @@ const text=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max
 const money=v=>Number.isSafeInteger(v)&&v>=100&&v<=10000000;
 // Operational pilot only: agreed prices are records, never payment/escrow receipts.
 export class MarketService{
-  constructor(auth,worker,{production=false}={}){this.a=auth;this.w=worker;this.production=production;auth.db.exec(`
+  constructor(auth,worker,{production=false,liveScopes=[]}={}){this.a=auth;this.w=worker;this.production=production;this.liveScopes=new Set(liveScopes);auth.db.exec(`
     CREATE TABLE IF NOT EXISTS market_posts(id TEXT PRIMARY KEY,customer_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,category TEXT NOT NULL,venue TEXT NOT NULL,city TEXT NOT NULL,details TEXT NOT NULL,starts_at INTEGER NOT NULL,ends_at INTEGER NOT NULL,budget_min INTEGER NOT NULL,budget_max INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS market_offers(id TEXT PRIMARY KEY,post_id TEXT NOT NULL REFERENCES market_posts(id),worker_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,note TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',version INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,UNIQUE(post_id,worker_id));
     CREATE TABLE IF NOT EXISTS market_bookings(id TEXT PRIMARY KEY,post_id TEXT NOT NULL UNIQUE REFERENCES market_posts(id),offer_id TEXT NOT NULL UNIQUE REFERENCES market_offers(id),customer_id TEXT NOT NULL REFERENCES users(id),worker_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'accepted',payment_status TEXT NOT NULL DEFAULT 'not_collected',version INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
@@ -21,7 +21,7 @@ export class MarketService{
     CREATE INDEX IF NOT EXISTS market_open ON market_posts(status,starts_at);
     CREATE INDEX IF NOT EXISTS market_notice_user ON market_notices(user_id,created_at);
   `);}
-  actor(raw,write=false,partner=false){const s=this.w.requirePhone(raw);if(this.a.get('SELECT role FROM admin_roles WHERE user_id=?',s.user_id)?.role==='staff')fail('ADMIN_FORBIDDEN',403);if(write&&this.production)fail('MARKET_PILOT_ONLY',503);if(partner)this.w.requireWork(raw);return s.user_id;}
+  actor(raw,write=false,partner=false,scope='market'){const s=this.w.requirePhone(raw);if(this.a.get('SELECT role FROM admin_roles WHERE user_id=?',s.user_id)?.role==='staff')fail('ADMIN_FORBIDDEN',403);if(write&&this.production&&!this.liveScopes.has(scope))fail('MARKET_PILOT_ONLY',503);if(partner)this.w.requireWork(raw);return s.user_id;}
   notice(user,kind,resource){if(kind==='chat_message'&&this.operations&&!this.operations.preferences(user).chat)return;this.a.run('INSERT INTO market_notices VALUES(?,?,?,?,?,NULL)',id(),user,kind,resource,this.a.clock());}
   event(booking,user,kind,note=''){this.a.run('INSERT INTO market_events(booking_id,actor_id,kind,note,created_at) VALUES(?,?,?,?,?)',booking,user,kind,note,this.a.clock());this.a.audit('market_'+kind,user);}
   post(id){const p=this.a.get('SELECT p.*,u.name customer_name FROM market_posts p JOIN users u ON u.id=p.customer_id WHERE p.id=?',id);if(!p)fail('MARKET_NOT_FOUND',404);return p;}
@@ -90,5 +90,5 @@ export class MarketService{
     this.a.transaction(()=>{this.a.run('UPDATE market_handover SET used=1 WHERE booking_id=?',bookingId);this.a.run("UPDATE market_bookings SET status='handoff',version=version+1,updated_at=? WHERE id=?",this.a.clock(),bookingId);this.a.run("UPDATE job_assignments SET status='handoff' WHERE job_id=?",bookingId);this.event(bookingId,user,'handoff');this.notice(b.customer_id,'handoff',bookingId);});return this.getBooking(raw,bookingId);}
   closePost(raw,postId){const user=this.actor(raw,true),p=this.post(postId);if(p.customer_id!==user)fail('MARKET_NOT_FOUND',404);if(p.status!=='open')fail('MARKET_CLOSED',409);this.a.transaction(()=>{this.a.run("UPDATE market_posts SET status='cancelled' WHERE id=?",postId);this.a.run("UPDATE market_offers SET status='declined' WHERE post_id=?",postId);});return this.detail(raw,postId);}
   notices(raw){const user=this.actor(raw);return{preferences:this.operations?.preferences(user)||{reminders:1,chat:1},notices:this.a.db.prepare('SELECT * FROM market_notices WHERE user_id=? ORDER BY created_at DESC LIMIT 100').all(user)};}
-  readNotice(raw,noticeId){const user=this.actor(raw,true);this.a.run('UPDATE market_notices SET read_at=? WHERE id=? AND user_id=?',this.a.clock(),noticeId,user);return{ok:true};}
+  readNotice(raw,noticeId){const user=this.actor(raw,true,false,'notice');this.a.run('UPDATE market_notices SET read_at=? WHERE id=? AND user_id=?',this.a.clock(),noticeId,user);return{ok:true};}
 }

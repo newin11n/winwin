@@ -7,7 +7,7 @@ export class WorkerService{
   constructor(auth,providers,trust){this.a=auth;this.p=providers;this.t=trust;this.key=createHash('sha256').update('winwin-private-v1:'+auth.secret).digest();this.bankOperations=new Map();}
   seal(userId,purpose,value){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',this.key,iv);c.setAAD(Buffer.from(userId+':'+purpose));const body=Buffer.concat([c.update(JSON.stringify(value)),c.final()]);return Buffer.concat([iv,c.getAuthTag(),body]).toString('base64url');}
   open(userId,purpose,box){const b=Buffer.from(box,'base64url'),c=createDecipheriv('aes-256-gcm',this.key,b.subarray(0,12));c.setAAD(Buffer.from(userId+':'+purpose));c.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]).toString());}
-  requirePhone(raw){const session=this.a.session(raw),user=this.a.get('SELECT * FROM users WHERE id=?',session.user_id);const profile=this.a.publicUser(user);if(!profile.phoneVerified)fail('PHONE_REQUIRED',403);if(!profile.emailVerified)fail('EMAIL_REQUIRED',403);return session;}
+  requirePhone(raw){const session=this.a.session(raw),user=this.a.get('SELECT * FROM users WHERE id=?',session.user_id);const profile=this.a.publicUser(user);if(!profile.phoneVerified&&!this.phoneDeferred)fail('PHONE_REQUIRED',403);if(!profile.emailVerified)fail('EMAIL_REQUIRED',403);return session;}
   recordIdentity(userId,result){
     if(result.status!=='verified'||result.redaction){this.a.run('DELETE FROM legal_identity WHERE user_id=?',userId);return;}
     const outputs=result.verified_outputs,name=[outputs?.first_name,outputs?.last_name].filter(v=>typeof v==='string').join(' ').trim();

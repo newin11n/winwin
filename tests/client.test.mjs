@@ -25,6 +25,7 @@ async function client() {
     if(url.endsWith('/reauth')){locked=false;requireReauth=false;}
     if(url.endsWith('/pin/remove')){if(requireReauth){status=403;value={error:'REAUTH_REQUIRED'};}else pinEnabled=false;}
     if(url.endsWith('/logout')||url.endsWith('/reset'))loggedIn=false;
+    if(url.endsWith('/account/delete')){if(options.method==='GET')value={confirmation:'DELETE',blockers:globalThis.__deleteBlockers||[]};else if(globalThis.__deleteBlockers?.length){status=409;value={error:'ACCOUNT_DELETE_BLOCKED',blockers:globalThis.__deleteBlockers};}else if(body.confirm!=='DELETE'){status=400;value={error:'DELETE_CONFIRMATION_REQUIRED'};}else{loggedIn=false;value={deleted:true};}}
     return{ok:status===200,status,json:async()=>value};
   };
   class FormData{constructor(form){this.values=form.values;}[Symbol.iterator](){return Object.entries(this.values)[Symbol.iterator]();}}
@@ -76,4 +77,22 @@ test('phone client flow and identity UI do not turn contact OTP into an identity
   await c.click('identity');assert.equal(c.state.page,'identity');assert(c.app.innerHTML.includes('ยังไม่ยืนยันตัวตน'));assert(!c.state.trust.identity.verified);
   await c.submit('identity-start',{consent:'on'});assert.equal(c.state.error,'IDENTITY_NOT_CONFIGURED');
   c.state.trust.identity={status:'verified',live:false,verified:false};c.render();assert(c.app.innerHTML.includes('ผลทดสอบ'));assert(!c.app.innerHTML.includes('is-verified'));
+});
+
+test('deferred phone policy skips the phone gate but labels SMS as pending; account deletion flow',async()=>{
+  const c=await client();c.state.methods={google:false,facebook:false,thaid:false,sms:'unavailable',phonePolicy:'deferred',identity:'unavailable'};
+  const password='My really long password!';
+  await c.submit('login',{email:'client@example.test',password});
+  assert.notEqual(c.state.page,'phone-required');assert.notEqual(c.state.page,'email-required');
+  await c.click('account');assert.equal(c.state.page,'account');c.state.lang='en';c.render();
+  assert(c.app.innerHTML.includes('SMS setup pending'));assert(c.app.innerHTML.includes('My ratings'));
+  await c.click('security');c.render();assert(c.app.innerHTML.includes('Delete account'));assert(c.app.innerHTML.includes('/privacy'));
+  globalThis.__deleteBlockers=['ACTIVE_RESERVATION'];
+  await c.click('delete-account');assert.equal(c.state.page,'delete-account');c.render();assert(c.app.innerHTML.includes('upcoming venue reservation'));
+  await c.submit('delete-account',{confirm:'DELETE'});assert.equal(c.state.error,'ACCOUNT_DELETE_BLOCKED');assert.notEqual(c.state.user,null);
+  globalThis.__deleteBlockers=[];
+  await c.submit('delete-account',{confirm:'nope'});assert.equal(c.state.error,'DELETE_CONFIRMATION_REQUIRED');
+  await c.submit('delete-account',{confirm:' DELETE '});assert.equal(c.state.page,'welcome');assert.equal(c.state.user,null);assert.equal(c.state.message,'accountDeleted');
+  const strict=await client();strict.state.methods={phonePolicy:'required',sms:'unavailable'};
+  await strict.submit('login',{email:'client@example.test',password});assert.equal(strict.state.page,'phone-required');
 });

@@ -1,0 +1,6 @@
+# Caddy reverse proxy for Oracle Cloud / any VM. Replace the domain, then: sudo cp Caddyfile /etc/caddy/Caddyfile
+# Caddy obtains and renews the HTTPS certificate automatically and preserves the Host header.
+your-name.duckdns.org {
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}
