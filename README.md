@@ -1,5 +1,11 @@
 # Winwin
 
+> **Reviewing this for a job application?** Start with the one-page case study: **[PORTFOLIO.md](PORTFOLIO.md)** (ไทย / English). It explains the project's document-control features (versioned SOP, frozen revisions with reasons, audit trail, approval before publication), the author's role, and exactly how AI coding assistants were used.
+>
+> Quick facts: Thai/English/Chinese mobile web app · Node.js 24 + SQLite · 152 automated tests · 21-section operating SOP · honest status table below — features that need paid services are labelled **Setup pending**, and no payments are processed.
+
+<p><img src="outputs/populated-app.jpg" alt="Customer app" width="220"> <img src="outputs/admin-super.jpg" alt="Admin back office" width="440"></p>
+
 Mobile-first account screens in Thai, English and Chinese, using yellow/black on white. The account service uses Node.js 24 and SQLite; install the locked dependencies with `npm ci`.
 
 ## Run locally
