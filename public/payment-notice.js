@@ -1,1 +1,1 @@
-document.getElementById('print-notice')?.addEventListener('click',()=>window.print());
+document.getElementById('print-notice')?.addEventListener('click', () => window.print());

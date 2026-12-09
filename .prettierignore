@@ -1,0 +1,17 @@
+# Only JavaScript is formatted; HTML/CSS/Markdown and data stay as written.
+*.html
+*.css
+*.md
+*.json
+*.yml
+prototype/
+outputs/
+data/
+.data/
+node_modules/
+
+# Tests inspect these front-end sources as text; keep their original layout.
+public/app.js
+public/admin.js
+public/venue-merchant.js
+public/venue-client.mjs

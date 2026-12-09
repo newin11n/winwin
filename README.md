@@ -1,5 +1,7 @@
 # Winwin
 
+[![tests](https://github.com/newin11n/winwin/actions/workflows/test.yml/badge.svg)](https://github.com/newin11n/winwin/actions/workflows/test.yml)
+
 > **Reviewing this for a job application?** Start with the one-page case study: **[PORTFOLIO.md](PORTFOLIO.md)** (ไทย / English). It explains the project's document-control features (versioned SOP, frozen revisions with reasons, audit trail, approval before publication), the author's role, and exactly how AI coding assistants were used.
 >
 > Quick facts: Thai/English/Chinese mobile web app · Node.js 24 + SQLite · 152 automated tests · 21-section operating SOP · honest status table below — features that need paid services are labelled **Setup pending**, and no payments are processed.

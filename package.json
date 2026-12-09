@@ -15,10 +15,15 @@
     "doctor": "node --env-file-if-exists=.env scripts/doctor.mjs",
     "secret": "node -e \"console.log(require('node:crypto').randomBytes(48).toString('hex'))\"",
     "admin:bootstrap": "node --env-file-if-exists=.env scripts/bootstrap-admin.mjs",
-    "mail:test": "node --env-file-if-exists=.env scripts/send-test-mail.mjs"
+    "mail:test": "node --env-file-if-exists=.env scripts/send-test-mail.mjs",
+    "format": "prettier --write \"**/*.{js,mjs,cjs}\"",
+    "format:check": "prettier --check \"**/*.{js,mjs,cjs}\""
   },
   "dependencies": {
     "libphonenumber-js": "1.13.15",
     "lucide": "1.62.0"
+  },
+  "devDependencies": {
+    "prettier": "3.10.2"
   }
 }
